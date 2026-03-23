@@ -1,0 +1,1214 @@
+    <!--
+    File: C:/Users/dxich_i54ld3k/OneDrive/Sears/organization.html
+    Purpose: HTML5 document for the "organization" page.
+    Details:
+     - The file begins with the HTML5 doctype declaration (<!doctype html>) to force standards mode.
+     - The doctype must be the very first thing in the file (before any other markup or byte-order marks).
+    /* Quick way to open the Payment Page for testing */
+    if(!window.state) window.state = {cart:[]};
+    if(!Array.isArray(window.state.cart)) window.state.cart = [];
+    if(window.state.cart.length === 0){
+        // try to add a sample item (best-effort)
+        if(typeof addToCart === 'function') addToCart(1,1);
+        else { window.state.cart.push({id:1,qty:1}); if(typeof saveCart==='function') saveCart(); else localStorage.setItem('shoply_cart', JSON.stringify(window.state.cart)); }
+    }
+    // preferred API if available
+    if(typeof openPaymentPage === 'function') openPaymentPage();
+    else if(typeof openPaymentPageFallback === 'function') openPaymentPageFallback();
+    else document.getElementById('checkoutBtn')?.click() || (location.hash = '#payment');
+     - Recommended head elements: <html lang="en">, <meta charset="utf-8">, viewport meta, and any required styles/scripts.
+     - Remove or adjust any development/local filepath comments before deploying to production for privacy and cleanliness.
+    -->
+    <!doctype html>
+    <script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const btn = document.getElementById('checkoutBtn');
+        function openPaymentPageFallback(){
+            const page = document.getElementById('paymentPage');
+            if(page){
+                page.style.display = 'flex';
+                page.setAttribute('aria-hidden','false');
+                // reset basic inputs if present
+                const reset = (sel,val='')=>{ const el = page.querySelector(sel); if(el) el.value = val; };
+                reset('#payName'); reset('#payCard'); reset('#payExp'); reset('#payCvc');
+                const msg = page.querySelector('#payMsg'); if(msg) msg.textContent = '';
+                const chk = page.querySelector('#applyRewards'); if(chk) chk.checked = false;
+                try{ if(typeof updatePaymentUI === 'function') updatePaymentUI(); }catch(e){}
+            } else {
+                // fallback: navigate/hash to indicate payment
+                window.location.hash = '#payment';
+            }
+        }
+
+        if(btn){
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                const empty = !(window.state && window.state.cart && window.state.cart.length);
+                if(empty){ alert('Your cart is empty'); return; }
+                openPaymentPageFallback();
+            });
+        }
+    });
+    </script>
+<script>
+(function(){
+    // Wait until main app is ready
+    const wait = setInterval(()=>{
+        if(document.readyState !== 'loading' && window.state && document.getElementById('checkoutBtn')){
+            clearInterval(wait);
+            initPaymentAndRewards();
+        }
+    },50);
+
+    function initPaymentAndRewards(){
+        // Rewards state persisted in localStorage
+        const key = 'shoply_rewards';
+        function loadRewards(){ return parseInt(localStorage.getItem(key)||'0',10); }
+        function saveRewards(v){ localStorage.setItem(key, String(v)); }
+        window.shoplyRewards = loadRewards();
+
+        // Insert rewards badge in header near cart
+        const nav = document.querySelector('nav.header-actions');
+        if(nav && !document.getElementById('rewardsBadge')){
+            const badge = document.createElement('div');
+            badge.id = 'rewardsBadge';
+            badge.style.cssText = 'background:linear-gradient(90deg,#ffd27a,#ffb347);color:#111;padding:6px 10px;border-radius:12px;font-weight:700;margin-left:8px;font-size:12px';
+            badge.textContent = `Rewards: ${window.shoplyRewards} pts`;
+            nav.appendChild(badge);
+        }
+
+        // Create a standalone payment page element (hidden by default)
+        if(!document.getElementById('paymentPage')){
+            const page = document.createElement('div');
+            page.id = 'paymentPage';
+            page.style.cssText = 'position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.35);z-index:200;padding:20px';
+            page.innerHTML = `
+                <div style="width:100%;max-width:760px;background:#fff;border-radius:10px;padding:18px;box-shadow:0 12px 40px rgba(2,6,23,0.25);max-height:90vh;overflow:auto">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+                        <strong style="font-size:16px">Payment & Rewards</strong>
+                        <button id="payClose" class="btn" style="background:#eee;color:#111">Close</button>
+                    </div>
+                    <div style="display:flex;gap:18px;flex-wrap:wrap">
+                        <div style="flex:1;min-width:260px">
+                            <h4 style="margin:0 0 8px">Order Summary</h4>
+                            <div id="payOrderSummary" style="font-size:14px;color:#333"></div>
+                            <div style="margin-top:8px;color:#666">Apply rewards to reduce total:</div>
+                            <div style="display:flex;gap:8px;align-items:center;margin-top:6px">
+                                <input type="checkbox" id="applyRewards">
+                                <label for="applyRewards" style="font-size:14px">Use rewards (100 pts = $5)</label>
+                                <div id="applyInfo" style="margin-left:auto;font-weight:700"></div>
+                            </div>
+                        </div>
+                        <div style="flex:1.1;min-width:260px">
+                            <h4 style="margin:0 0 8px">Payment details (demo)</h4>
+                            <div style="display:flex;gap:8px;margin-bottom:8px">
+                                <input id="payName" placeholder="Full name" style="flex:1;padding:8px;border-radius:6px;border:1px solid #eee">
+                            </div>
+                            <input id="payCard" placeholder="Card number (4111 1111 ...)" style="width:100%;padding:8px;border-radius:6px;border:1px solid #eee;margin-bottom:8px">
+                            <div style="display:flex;gap:8px">
+                                <input id="payExp" placeholder="MM/YY" style="flex:1;padding:8px;border-radius:6px;border:1px solid #eee">
+                                <input id="payCvc" placeholder="CVC" style="width:100px;padding:8px;border-radius:6px;border:1px solid #eee">
+                            </div>
+                            <div style="margin-top:12px;display:flex;gap:8px">
+                                <button class="buy" id="confirmPay" style="flex:1">Pay now</button>
+                                <button class="btn" id="payCancel" style="background:#eee;color:#111">Cancel</button>
+                            </div>
+                            <div id="payMsg" style="margin-top:10px;color:#066;min-height:18px"></div>
+                        </div>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(page);
+        }
+
+        // Helper: compute totals and rewards discount
+        function computeCartTotal(){
+            const total = window.state.cart.reduce((s,i)=>{
+                const p = (window.products||[]).find(x=>x.id==i.id);
+                return s + (p ? p.price * i.qty : 0);
+            },0);
+            return +total.toFixed(2);
+        }
+        function potentialRewardsDiscount(points){
+            // 100 points = $5
+            const bundles = Math.floor(points / 100);
+            return bundles * 5;
+        }
+
+        // Update order summary in payment page and reward badge
+        function updatePaymentUI(){
+            const page = document.getElementById('paymentPage');
+            if(!page) return;
+            const sumEl = page.querySelector('#payOrderSummary');
+            const applyInfo = page.querySelector('#applyInfo');
+            const total = computeCartTotal();
+            const pts = window.shoplyRewards;
+            const maxDiscount = potentialRewardsDiscount(pts);
+            sumEl.innerHTML = `
+                <div style="display:flex;justify-content:space-between"><div>Items total</div><div>$${total.toFixed(2)}</div></div>
+            `;
+            applyInfo.textContent = `${pts} pts (max $${maxDiscount.toFixed(2)})`;
+            // if checkbox checked, show final total preview
+            const chk = page.querySelector('#applyRewards');
+            let final = total;
+            if(chk && chk.checked && maxDiscount>0){
+                final = Math.max(0, total - maxDiscount);
+            }
+            // attach final preview below summary
+            let finalPreview = page.querySelector('#finalPreview');
+            if(!finalPreview){
+                finalPreview = document.createElement('div');
+                finalPreview.id = 'finalPreview';
+                finalPreview.style.marginTop='8px';
+                finalPreview.style.fontWeight='800';
+                sumEl.appendChild(finalPreview);
+            }
+            finalPreview.textContent = `Total after rewards: $${final.toFixed(2)}`;
+        }
+
+        // Open payment page
+        function openPaymentPage(){
+            const page = document.getElementById('paymentPage');
+            page.style.display = 'flex';
+            page.setAttribute('aria-hidden','false');
+            // init inputs
+            page.querySelector('#applyRewards').checked = false;
+            page.querySelector('#payMsg').textContent = '';
+            page.querySelector('#payName').value = '';
+            page.querySelector('#payCard').value = '';
+            page.querySelector('#payExp').value = '';
+            page.querySelector('#payCvc').value = '';
+            updatePaymentUI();
+        }
+
+        // Close payment page
+        function closePaymentPage(){
+            const page = document.getElementById('paymentPage');
+            page.style.display = 'none';
+            page.setAttribute('aria-hidden','true');
+        }
+
+        // Hook checkout button to open payment page (override previous behavior)
+        const checkoutBtn = document.getElementById('checkoutBtn');
+        if(checkoutBtn){
+            checkoutBtn.removeEventListener('click', ()=>{}); // best-effort
+            checkoutBtn.onclick = (e)=>{ e.preventDefault(); if(window.state.cart.length===0){ alert('Your cart is empty'); return; } openPaymentPage(); };
+        }
+
+        // Buttons inside payment page
+        const page = document.getElementById('paymentPage');
+        page.querySelector('#payClose').onclick = closePaymentPage;
+        page.querySelector('#payCancel').onclick = closePaymentPage;
+        page.querySelector('#applyRewards').addEventListener('change', updatePaymentUI);
+
+        // Mock payment processing
+        page.querySelector('#confirmPay').addEventListener('click', (ev)=>{
+            const name = page.querySelector('#payName').value.trim();
+            const card = page.querySelector('#payCard').value.replace(/\s+/g,'');
+            const exp = page.querySelector('#payExp').value.trim();
+            const cvc = page.querySelector('#payCvc').value.trim();
+            const msg = page.querySelector('#payMsg');
+            if(!name || !card || card.length < 12){ msg.style.color='crimson'; msg.textContent = 'Enter valid name and card (demo only).'; return; }
+            // compute totals
+            const total = computeCartTotal();
+            const useRewards = page.querySelector('#applyRewards').checked;
+            const pts = window.shoplyRewards;
+            const discount = useRewards ? potentialRewardsDiscount(pts) : 0;
+            const final = Math.max(0, total - discount);
+
+            // simulate network delay
+            msg.style.color = '#066';
+            msg.textContent = 'Processing payment...';
+            setTimeout(()=> {
+                // Payment "succeeds"
+                // Earn rewards: 1 point per whole dollar spent (final)
+                const earned = Math.floor(final);
+                // Deduct used points if any (we use as many full 100-pt bundles as possible)
+                let usedPoints = 0;
+                if(useRewards && discount > 0){
+                    const bundles = Math.floor(pts / 100);
+                    usedPoints = bundles * 100;
+                }
+                window.shoplyRewards = Math.max(0, window.shoplyRewards - usedPoints) + earned;
+                saveRewards(window.shoplyRewards);
+
+                // Clear cart and persist
+                window.state.cart = [];
+                if(typeof saveCart === 'function'){ try{ saveCart(); }catch(e){} } else { localStorage.setItem('shoply_cart','[]'); }
+                // Update UI badges (cart & rewards)
+                const badge = document.getElementById('rewardsBadge');
+                if(badge) badge.textContent = `Rewards: ${window.shoplyRewards} pts`;
+                // update cart UI if function exists
+                if(typeof updateCartUI === 'function') try{ updateCartUI(); } catch(e) {}
+                msg.style.color = '#066';
+                msg.textContent = `Payment accepted. You used ${usedPoints} pts and earned ${earned} pts. New balance: ${window.shoplyRewards} pts.`;
+                setTimeout(()=>{ closePaymentPage(); alert('Thank you — order complete (demo).'); },900);
+            }, 900);
+        });
+
+        // Also show rewards summary inside cart drawer
+        const cartDrawer = document.getElementById('cartDrawer');
+        function ensureCartRewardsUI(){
+            if(!cartDrawer) return;
+            if(cartDrawer.querySelector('#cartRewards')) return;
+            const div = document.createElement('div');
+            div.id = 'cartRewards';
+            div.style.cssText = 'margin:10px 0;padding:10px;border-radius:8px;background:#f8f8f8;font-size:13px;color:#333';
+            cartDrawer.insertBefore(div, cartDrawer.firstChild.nextSibling);
+        }
+        ensureCartRewardsUI();
+        function updateCartRewardsUI(){
+            const div = document.getElementById('cartRewards');
+            if(!div) return;
+            const total = computeCartTotal();
+            const pts = window.shoplyRewards;
+            const maxDisc = potentialRewardsDiscount(pts);
+            div.innerHTML = `<div style="display:flex;justify-content:space-between"><div><strong>Rewards</strong></div><div>${pts} pts</div></div>
+                <div style="font-size:13px;color:#555;margin-top:6px">Max discount: $${maxDisc.toFixed(2)} · <button id="goToPay" class="btn" style="background:#fff;color:#111;border:1px solid #eee">Checkout & Apply</button></div>`;
+            const go = div.querySelector('#goToPay');
+            if(go) go.onclick = ()=> openPaymentPage();
+        }
+        updateCartRewardsUI();
+
+        // Hook into existing updateCartUI/saveCart to refresh rewards UI when cart changes
+        // Poll to detect saveCart/updateCartUI being called (since they're defined later); also monkey-patch if available
+        const patchInterval = setInterval(()=>{
+            if(typeof updateCartUI === 'function'){
+                // wrap updateCartUI to call our update functions
+                const orig = updateCartUI;
+                updateCartUI = function(){ orig(); updateCartRewardsUI(); updatePaymentUI(); };
+                // call once now and stop polling
+                updateCartRewardsUI(); updatePaymentUI();
+                clearInterval(patchInterval);
+            }
+        },80);
+
+        // Expose small helpers for debugging
+        window.cantaRewards = {
+            points: () => window.shoplyRewards,
+            add: (n) => { window.shoplyRewards = (window.shoplyRewards||0) + (+n||0); saveRewards(window.shoplyRewards); document.getElementById('rewardsBadge') && (document.getElementById('rewardsBadge').textContent = `Rewards: ${window.shoplyRewards} pts`); },
+            spend: (n) => { window.shoplyRewards = Math.max(0, (window.shoplyRewards||0) - (+n||0)); saveRewards(window.shoplyRewards); document.getElementById('rewardsBadge') && (document.getElementById('rewardsBadge').textContent = `Rewards: ${window.shoplyRewards} pts`); }
+        };
+    }
+})();
+</script>
+<script>
+(function(){
+    // wait for products + render to be available
+    const wait = setInterval(()=>{
+        if(window.products && typeof window.render === 'function'){
+            clearInterval(wait);
+            enhanceProducts();
+            wrapRender();
+            // run postRender once now
+            window.render();
+        }
+    },50);
+
+    function enhanceProducts(){
+        // add details & sample reviews if missing
+        const samplePhrases = [
+            'Excellent build quality', 'Comfortable and reliable', 'Great value for money',
+            'Fast shipping', 'Better than expected', 'Would buy again', 'Battery life is solid',
+            'Crisp sound and good bass', 'Easy to set up', 'Perfect for daily use'
+        ];
+        const sampleUsers = ['Alex','Jamie','Taylor','Morgan','Sam','Riley','Casey','Jordan'];
+        for(const p of window.products){
+            if(!p.details){
+                p.details = [
+                    `Category: ${p.cat}`,
+                    `Model: ${p.title}`,
+                    `Price: $${(+p.price).toFixed(2)}`
+                ].concat(samplePhrases.slice(0,2));
+            }
+            if(!p.reviews){
+                p.reviews = [];
+                const count = 2 + Math.floor(Math.random()*3);
+                for(let i=0;i<count;i++){
+                    const rating = Math.round((3 + Math.random()*2)*10)/10;
+                    p.reviews.push({
+                        user: sampleUsers[(p.id + i) % sampleUsers.length],
+                        rating: rating,
+                        text: samplePhrases[(p.id + i) % samplePhrases.length] + '.',
+                        date: new Date(Date.now() - (i*86400000)).toISOString().slice(0,10)
+                    });
+                }
+            }
+        }
+    }
+
+    function wrapRender(){
+        const orig = window.render;
+        window.render = function(){
+            orig();
+            postRender();
+        };
+    }
+
+    function postRender(){
+        const grid = document.getElementById('productGrid');
+        if(!grid) return;
+        // add review summary and Info button for each card
+        grid.querySelectorAll('.card').forEach(card=>{
+            if(card.dataset.enhanced) return;
+            card.dataset.enhanced = '1';
+            const addBtn = card.querySelector('button.add');
+            const buyBtn = card.querySelector('button.buy');
+            const id = addBtn && addBtn.dataset.id ? +addBtn.dataset.id : null;
+            if(!id) return;
+            const p = window.products.find(x=>x.id===id);
+            if(!p) return;
+            // insert review summary under meta
+            const meta = card.querySelector('.meta');
+            if(meta){
+                const avg = (p.reviews.reduce((s,r)=>s+r.rating,0)/p.reviews.length) || 0;
+                const summary = document.createElement('div');
+                summary.className = 'review-summary';
+                summary.style.fontSize='13px';
+                summary.style.color='#666';
+                summary.style.marginTop='6px';
+                summary.innerHTML = `${renderStars(avg)} <strong style="color:#333;margin-left:6px">${avg.toFixed(1)}</strong> · <span style="margin-left:6px">${p.reviews.length} reviews</span>`;
+                meta.insertAdjacentElement('afterend', summary);
+            }
+            // append Info button
+            const actions = card.querySelector('.actions');
+            if(actions){
+                const info = document.createElement('button');
+                info.className = 'btn info';
+                info.dataset.id = id;
+                info.textContent = 'Info';
+                info.style.padding = '8px';
+                actions.appendChild(info);
+            }
+        });
+    }
+
+    // delegate click for Info buttons and review form actions
+    document.addEventListener('click', function(e){
+        const t = e.target;
+        if(t.matches('button.info')){
+            const id = +t.dataset.id;
+            openDetailsModal(id);
+        }
+    });
+
+    function openDetailsModal(id){
+        const modal = document.getElementById('modal');
+        const sheet = document.getElementById('modalSheet');
+        if(!modal || !sheet) return;
+        const p = window.products.find(x=>x.id===id);
+        if(!p) return;
+        // build details + reviews UI
+        sheet.innerHTML = `
+            <div style="display:flex;gap:18px;flex-wrap:wrap">
+                <div style="flex:1;min-width:240px">
+                    <img src="${p.img}" alt="${p.title}" style="width:100%;height:320px;object-fit:cover;border-radius:8px">
+                </div>
+                <div style="flex:1.2;min-width:240px">
+                    <h2 style="margin:0 0 6px">${p.title}</h2>
+                    <div style="color:#666;margin-bottom:8px">${p.cat} • ${p.stars}★</div>
+                    <div style="font-size:20px;color:var(--accent);font-weight:800;margin-bottom:8px">$${p.price.toFixed(2)}</div>
+                    <div style="margin-bottom:8px">
+                        <strong>Product details:</strong>
+                        <ul id="detailList" style="margin:6px 0 0 18px;padding:0;color:#444"></ul>
+                    </div>
+                    <div style="margin-top:8px">
+                        <strong>Customer reviews (${p.reviews.length}):</strong>
+                        <div id="reviewList" style="margin-top:6px;max-height:200px;overflow:auto;padding-right:6px"></div>
+                    </div>
+                    <div style="margin-top:10px">
+                        <strong>Add a review</strong>
+                        <div style="display:flex;gap:6px;margin-top:6px">
+                            <input id="rvName" placeholder="Your name" style="flex:1;padding:8px;border-radius:6px;border:1px solid #eee">
+                            <select id="rvRating" style="padding:8px;border-radius:6px;border:1px solid #eee">
+                                <option value="5">5</option><option value="4">4</option><option value="3">3</option><option value="2">2</option><option value="1">1</option>
+                            </select>
+                        </div>
+                        <textarea id="rvText" placeholder="Write a short review" style="width:100%;margin-top:6px;padding:8px;border-radius:6px;border:1px solid #eee"></textarea>
+                        <div style="display:flex;gap:8px;margin-top:8px">
+                            <button class="buy" id="rvSubmit">Submit</button>
+                            <button class="btn" id="rvCancel">Cancel</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+        // populate details & reviews
+        const detailList = sheet.querySelector('#detailList');
+        for(const d of p.details){ const li = document.createElement('li'); li.textContent = d; detailList.appendChild(li); }
+        const reviewList = sheet.querySelector('#reviewList');
+        renderReviewList(p.reviews, reviewList);
+
+        // actions
+        sheet.querySelector('#rvCancel').onclick = ()=>{ modal.style.display='none'; modal.setAttribute('aria-hidden','true'); };
+        sheet.querySelector('#rvSubmit').onclick = ()=>{
+            const name = (sheet.querySelector('#rvName').value || 'Anonymous').trim();
+            const rating = +sheet.querySelector('#rvRating').value;
+            const text = (sheet.querySelector('#rvText').value || '').trim();
+            if(!text){ alert('Please enter a short review.'); return; }
+            const rev = { user: name, rating, text, date: new Date().toISOString().slice(0,10) };
+            p.reviews.unshift(rev);
+            // update UI
+            renderReviewList(p.reviews, reviewList);
+            // update summary in grid/cards
+            if(typeof window.render === 'function') window.render();
+        };
+
+        modal.style.display='flex';
+        modal.setAttribute('aria-hidden','false');
+    }
+
+    function renderReviewList(revs, container){
+        container.innerHTML = '';
+        if(!revs || !revs.length){ container.textContent = 'No reviews yet.'; return; }
+        for(const r of revs.slice(0,20)){
+            const div = document.createElement('div');
+            div.style.borderBottom = '1px solid #f1f1f1';
+            div.style.padding = '8px 0';
+            div.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><strong style="font-size:13px">${escapeHtml(r.user)}</strong><span style="font-size:13px;color:#666">${renderStars(r.rating)} <span style="margin-left:6px;font-weight:600">${r.rating.toFixed(1)}</span></span></div><div style="color:#444;margin-top:6px">${escapeHtml(r.text)}</div><div style="font-size:12px;color:#888;margin-top:6px">${r.date}</div>`;
+            container.appendChild(div);
+        }
+    }
+
+    function renderStars(val){
+        const full = Math.floor(val);
+        const half = (val - full) >= 0.5;
+        let s = '';
+        for(let i=0;i<full;i++) s += '★';
+        if(half) s += '★';
+        for(let i=(full + (half?1:0)); i<5;i++) s += '☆';
+        return `<span style="color:#ffb347">${s}</span>`;
+    }
+
+    function escapeHtml(s){
+        return String(s).replace(/[&<>"']/g, c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+})();
+</script>
+<script>
+(function(){
+    // When the floating #cantaBox is created, replace its text with a small SVG "logo"
+    function insertLogo(box){
+        if(!box || box.dataset.cantaLogo) return;
+        box.dataset.cantaLogo = "1";
+        // clear text
+        box.textContent = '';
+        // create SVG logo (rounded square + open-circle "C")
+        const svgNS = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(svgNS,'svg');
+        svg.setAttribute('viewBox','0 0 64 64');
+        svg.setAttribute('width','34');
+        svg.setAttribute('height','34');
+        svg.style.display = 'block';
+        svg.style.pointerEvents = 'none';
+        svg.innerHTML = `
+            <defs>
+                <linearGradient id="cantaG" x1="0" x2="1" y1="0" y2="1">
+                    <stop offset="0" stop-color="#ffb347"/>
+                    <stop offset="1" stop-color="#ffcc33"/>
+                </linearGradient>
+            </defs>
+            <rect x="0" y="0" width="64" height="64" rx="12" fill="url(#cantaG)"></rect>
+            <circle cx="32" cy="32" r="18" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-dasharray="84 120" transform="rotate(18 32 32)"></circle>
+        `;
+        box.appendChild(svg);
+    }
+
+    // If the box already exists, patch immediately
+    if(document.readyState !== 'loading'){
+        const b = document.getElementById('cantaBox');
+        if(b) insertLogo(b);
+    }
+
+    // Observe DOM for the box being added later
+    const obs = new MutationObserver(muts=>{
+        for(const m of muts){
+            for(const n of m.addedNodes){
+                if(n.nodeType !== 1) continue;
+                if(n.id === 'cantaBox') insertLogo(n);
+                else {
+                    const found = n.querySelector && n.querySelector('#cantaBox');
+                    if(found) insertLogo(found);
+                }
+            }
+        }
+    });
+    obs.observe(document.documentElement || document.body, {childList:true, subtree:true});
+
+    // Also try again on DOMContentLoaded (covers the script that creates the box)
+    document.addEventListener('DOMContentLoaded', ()=>{ const b=document.getElementById('cantaBox'); if(b) insertLogo(b); });
+})();
+</script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    // remove Shoply assistant bits if present
+    const aiBtn = document.getElementById('aiBtn'); if (aiBtn) aiBtn.remove();
+    const aiStatus = document.getElementById('aiStatus'); if (aiStatus) aiStatus.remove();
+    document.querySelectorAll('div').forEach(d => { if (d.textContent && d.textContent.includes('Shoply AI Assistant')) d.remove(); });
+
+    // create a small Canta box (click to toggle embedded panel)
+    const box = document.createElement('div');
+    box.id = 'cantaBox';
+    box.style.cssText = 'position:fixed;right:18px;bottom:18px;width:56px;height:56px;border-radius:12px;background:#0f172a;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 30px rgba(2,6,23,0.25);z-index:120;cursor:pointer;font-weight:700';
+    box.title = 'Open Canta';
+    box.innerText = 'C';
+    document.body.appendChild(box);
+
+    let panel = null;
+    box.addEventListener('click', () => {
+        if (panel) { panel.remove(); panel = null; return; }
+        panel = document.createElement('div');
+        panel.style.cssText = 'position:fixed;right:18px;bottom:86px;width:420px;height:600px;border-radius:10px;overflow:hidden;background:#fff;box-shadow:0 12px 40px rgba(2,6,23,0.35);z-index:121;display:flex;flex-direction:column';
+        panel.innerHTML = `
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:#0b1220;color:#fff">
+                <strong style="font-size:13px">Canta</strong>
+                <div style="display:flex;gap:6px;align-items:center">
+                    <button id="cantaPop" style="background:transparent;border:0;color:#fff;cursor:pointer;font-size:13px">Pop</button>
+                    <button id="cantaClose" style="background:transparent;border:0;color:#fff;cursor:pointer;font-size:15px">✕</button>
+                </div>
+            </div>
+            <iframe src="https://canta.base44.app/" style="flex:1;border:0;width:100%;height:100%"></iframe>
+        `;
+        document.body.appendChild(panel);
+        panel.querySelector('#cantaClose').onclick = () => { panel.remove(); panel = null; };
+        panel.querySelector('#cantaPop').onclick = () => { window.open('https://canta.base44.app/','canta','width=800,height=700,noopener'); };
+    });
+});
+</script>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Shoply — Marketplace</title>
+    <style>
+        :root{
+            --primary:#131921; --accent:#ff9900; --muted:#f3f3f3; --card:#fff;
+            --text:#111; font-family:Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+        }
+        *{box-sizing:border-box}
+        html,body{height:100%;margin:0;color:var(--text);background:linear-gradient(#fff,#f7f9fc)}
+        a{color:inherit;text-decoration:none}
+        header{
+            background:linear-gradient(180deg,var(--primary),#0f1720);
+            color:#fff;padding:12px 20px;display:flex;align-items:center;gap:16px;position:sticky;top:0;z-index:20;
+            box-shadow:0 2px 6px rgba(0,0,0,0.12)
+        }
+        .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px}
+        .logo{
+            width:42px;height:42px;border-radius:6px;background:var(--accent);display:flex;align-items:center;justify-content:center;color:#111;font-weight:800;
+            box-shadow:0 2px 6px rgba(0,0,0,0.12)
+        }
+        .searchbar{flex:1;display:flex;gap:8px}
+        .searchbar input{flex:1;padding:10px 12px;border-radius:6px;border:0;outline:none}
+        .searchbar button{background:var(--accent);border:0;color:#111;padding:10px 14px;border-radius:6px;font-weight:700;cursor:pointer}
+        nav.header-actions{display:flex;gap:12px;align-items:center}
+        .btn{background:transparent;border:0;color:#fff;cursor:pointer;padding:6px 10px;border-radius:6px}
+        .cart-badge{background:#fff;color:#111;padding:6px 8px;border-radius:16px;font-weight:700;margin-left:6px}
+        main{max-width:1200px;margin:20px auto;display:grid;grid-template-columns:260px 1fr;gap:20px;padding:0 18px}
+        aside{background:var(--card);padding:16px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,0.06)}
+        .filter h4{margin:0 0 8px 0;font-size:13px;color:#333}
+        .categories{display:flex;flex-direction:column;gap:6px}
+        .cat{padding:8px 10px;border-radius:6px;color:#333;cursor:pointer}
+        .cat:hover{background:var(--muted)}
+        .hero{grid-column:1/-1;background:linear-gradient(90deg,#fff,#fbfbff);border-radius:10px;padding:18px;display:flex;gap:18px;align-items:center;box-shadow:0 2px 10px rgba(0,0,0,0.04)}
+        .hero img{width:180px;height:120px;object-fit:cover;border-radius:8px}
+        .hero-content{flex:1}
+        .products{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}
+        .card{background:var(--card);padding:12px;border-radius:8px;box-shadow:0 1px 6px rgba(0,0,0,0.06);display:flex;flex-direction:column;gap:8px}
+        .card img{width:100%;height:160px;object-fit:cover;border-radius:6px;background:linear-gradient(#f8f8f8,#eaeaea)}
+        .card .title{font-size:14px;font-weight:600;min-height:40px}
+        .price{color:var(--accent);font-weight:800;font-size:16px}
+        .meta{font-size:12px;color:#666}
+        .card .actions{margin-top:auto;display:flex;gap:8px}
+        .card button{flex:1;padding:8px;border-radius:6px;border:0;cursor:pointer}
+        .add{background:#ffd28a}
+        .buy{background:var(--accent);color:#111;font-weight:700}
+        footer{max-width:1200px;margin:28px auto;padding:18px;color:#666;font-size:13px}
+        /* cart drawer */
+        .cart-drawer{position:fixed;right:18px;top:72px;width:360px;max-height:calc(100vh - 140px);background:#fff;border-radius:10px;box-shadow:0 10px 30px rgba(2,6,23,0.2);overflow:auto;padding:12px;display:none;z-index:40}
+        .cart-item{display:flex;gap:10px;align-items:center;padding:8px 4px;border-bottom:1px solid #f1f1f1}
+        .cart-item img{width:56px;height:56px;object-fit:cover;border-radius:6px}
+        .cart-actions{display:flex;gap:6px;align-items:center}
+        .qty{padding:6px 8px;border-radius:6px;border:1px solid #eee}
+        .total{font-weight:800;margin-top:12px}
+        /* modal */
+        .modal{position:fixed;inset:0;background:rgba(2,6,23,0.45);display:none;align-items:center;justify-content:center;z-index:60}
+        .modal .sheet{width:92%;max-width:900px;background:#fff;border-radius:10px;padding:16px}
+        .row{display:flex;gap:12px;align-items:center}
+        @media (max-width:880px){
+            main{grid-template-columns:1fr; padding:0 12px}
+            aside{order:2}
+            .hero{flex-direction:column;align-items:flex-start}
+            .logo{width:38px;height:38px}
+            .searchbar{display:none}
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="brand" aria-label="Shoply brand">
+            <div class="logo">Shop</div>
+            <div>
+                <div style="font-size:20px;opacity:0.9;color:#00bbff">Shoply</div>
+                <div style="font-size:11px;opacity:0.8;margin-top:2px;color:#0006bb">Worldwide Marketplace</div>
+            </div>
+        </div>
+
+        <div class="searchbar" role="search">
+            <input id="q" placeholder="Search for products, categories, brands..." aria-label="Search products" />
+            <button id="searchBtn" aria-label="Search">Search</button>
+        </div>
+
+        <nav class="header-actions" aria-hidden="false">
+            <button class="btn" id="ordersBtn">Orders</button>
+            <button class="btn" id="accountBtn">Account</button>
+            <button class="btn" id="cartBtn" aria-haspopup="true" aria-expanded="false">
+                Cart <span id="cartCount" class="cart-badge">0</span>
+            </button>
+        </nav>
+    </header>
+
+    <main>
+        <div class="hero" role="region" aria-label="Hero">
+            <img src="https://via.placeholder.com/360x240?text=Deals" alt="">
+            <div class="hero-content">
+                <h2 style="margin:0 0 6px">Daily Deals on top gadgets & home essentials</h2>
+                <p style="margin:0 0 10px;color:#555">Fast shipping • Easy returns • Secure payments</p>
+                <div style="display:flex;gap:8px">
+                    <button class="buy" id="openDeals" style="padding:10px 14px;border-radius:6px;border:0">Shop Deals</button>
+                    <button class="btn" id="openCategories">Browse Categories</button>
+                </div>
+            </div>
+        </div>
+
+        <aside>
+            <div class="filter">
+                <h4>Categories</h4>
+                <div class="categories" id="categoryList">
+                    <!-- populated by JS -->
+                </div>
+            </div>
+            <hr style="margin:12px 0;border:none;border-top:1px solid #f1f1f1"/>
+            <div class="filter">
+                <h4>Filters</h4>
+                <label style="display:block;font-size:13px;margin-top:8px"><input type="checkbox" id="primeOnly"> Prime eligible</label>
+                <label style="display:block;font-size:13px;margin-top:6px">Max price: <input type="range" id="priceRange" min="5" max="1000" value="1000" style="width:100%"></label>
+                <div style="font-size:12px;color:#666;margin-top:8px">Showing products up to $<span id="priceVal">1000</span></div>
+            </div>
+        </aside>
+
+        <section>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+                <div style="font-size:13px;color:#666">Showing <span id="resultCount">0</span> results</div>
+                <div>
+                    <label style="font-size:13px;color:#666">Sort:
+                        <select id="sort">
+                            <option value="relevance">Relevance</option>
+                            <option value="price-asc">Price: Low to High</option>
+                            <option value="price-desc">Price: High to Low</option>
+                        </select>
+                    </label>
+                </div>
+            </div>
+
+            <div class="products" id="productGrid" aria-live="polite">
+                <!-- JS products -->
+            </div>
+        </section>
+    </main>
+
+    <div class="cart-drawer" id="cartDrawer" role="dialog" aria-label="Shopping cart">
+        <h3 style="margin:6px 0 10px">Your Cart</h3>
+        <div id="cartItems"></div>
+        <div class="total">Total: $<span id="cartTotal">0.00</span></div>
+        <div style="display:flex;gap:8px;margin-top:10px">
+            <button class="buy" id="checkoutBtn" style="flex:1">Checkout</button>
+            <button class="btn" id="closeCart" style="background:#eee;color:#111">Close</button>
+        </div>
+    </div>
+
+    <div class="modal" id="modal" role="dialog" aria-modal="true" aria-hidden="true">
+        <div class="sheet" id="modalSheet">
+            <!-- product detail injected -->
+        </div>
+    </div>
+
+    <footer>
+        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px">
+            <div>© Shoply — A demo marketplace • Not affiliated with any company</div>
+            <div>Privacy • Terms • Help</div>
+        </div>
+    </footer>
+
+    <script>
+        // Demo product dataset
+        var products = window.products = [
+            {id:1,title:"Wireless Noise-Cancelling Headphones",price:129.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Headphones",prime:true,stars:4.5},
+            {id:2,title:"Stainless Steel Cookware Set (10 pcs)",price:89.99,cat:"Home & Kitchen",img:"https://via.placeholder.com/400x300?text=Cookware",prime:false,stars:4.2},
+            {id:3,title:"Smart Home WiFi Plug (2-Pack)",price:19.99,cat:"Smart Home",img:"https://via.placeholder.com/400x300?text=Smart+Plug",prime:true,stars:4.1},
+            {id:4,title:"Running Shoes for" ,price:59.99,cat:"Fashion",img:"https://via.placeholder.com/400x300?text=Shoes",prime:false,stars:4.0},
+            {id:5,title:"4K Action Camera with Waterproof Case",price:79.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Action+Cam",prime:true,stars:4.3},
+            {id:6,title:"Organic Cotton Bed Sheets - Queen",price:49.99,cat:"Home & Kitchen",img:"https://via.placeholder.com/400x300?text=Sheets",prime:false,stars:4.4},
+            {id:7,title:"Bluetooth Portable Speaker",price:39.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Speaker",prime:true,stars:4.0},
+            {id:8,title:"Professional Chef Knife 8-inch",price:25.00,cat:"Home & Kitchen",img:"https://via.placeholder.com/400x300?text=Chef+Knife",prime:false,stars:4.7},
+            {id:9,title:"Kids Educational Tablet",price:99.00,cat:"Toys & Games",img:"https://via.placeholder.com/400x300?text=Kids+Tablet",prime:true,stars:4.2},
+            {id:10,title:"Ergonomic Office Chair",price:159.99,cat:"Furniture",img:"https://via.placeholder.com/400x300?text=Office+Chair",prime:false,stars:4.1},
+            {id:11,title:"Microsoft Surface Laptop 7 - 64 GB RAM and 1 TB SSD.",price:1000.00,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Water+Bottle",prime:true,stars:4.6},
+            {id:12,title:"Eco-Friendly Reusable Water Bottle - 32 oz",price:15.99,cat:"Outdoors",img:"https://via.placeholder.com/400x300?text=Water+Bottle",prime:true,stars:4.8},
+            {id:13,title:"Portable Camping Hammock with Mosquito Net",price:34.99,cat:"Outdoors",img:"https://via.placeholder.com/400x300?text=Hammock",prime:false,stars:4.3},
+            {id:14,title:"Solar-Powered LED Camping Lantern",price:22.50,cat:"Outdoors",img:"https://via.placeholder.com/400x300?text=Lantern",prime:true,stars:4.6},
+            {id:15,title:"iPhone 17 Pro Max",price:1189.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Tent",prime:false,stars:4.1},
+            {id:16,title:"Samsung Galaxy Tab S8",price:129.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Tablet",prime:true,stars:4.4},
+            {id:17,title:"Samsung 75-inch QLED Smart TV",price:1499.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=TV",prime:true,stars:4.5},
+            {id:18,title:"Instant Pot Duo 7-in-1 Electric Pressure Cooker",price:89.99,cat:"Home & Kitchen",img:"https://via.placeholder.com/400x300?text=Instant+Pot",prime:true,stars:4.7},
+            {id:19,title:"Dyson V11 Torque Drive Cordless Vacuum Cleaner",price:10000.00,cat:"Home Appliances",img:"https://via.placeholder.com/400x300?text=Vacuum+Cleaner",prime:false,stars:4.6},    /* completed - keep 'false' intact; additional products are generated later */
+            {id:20,title:"Fitbit Charge 5 Advanced Fitness Tracker",price:149.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Fitness+Tracker",prime:true,stars:4.5},
+            {id:21,title:"Sony WH-1000XM4 Wireless Noise-Cancelling Headphones",price:348.00,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Sony+Headphones",prime:true,stars:4.7},
+            {id:22,title:"Apple MacBook Pro 16-inch with M1 Max Chip",price:500.00,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=MacBook+Pro",prime:true,stars:4.8},
+            {id:23,title:"Samsung Galaxy  Ultra Smartphone",price:1199.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Galaxy+S22",prime:true,stars:4.4},
+            {id:24,title:"Google Pixel 6 Pro Smartphone",price:899.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Pixel+6+Pro",prime:true,stars:4.3},
+            {id:3,title:"Smart Home WiFi Plug (2-Pack)",price:19.99,cat:"Smart Home",img:"https://via.placeholder.com/400x300?text=Smart+Plug",prime:true,stars:4.1},
+            {id:4,title:"Running Shoes for Men - Lightweight",price:59.99,cat:"Fashion",img:"https://via.placeholder.com/400x300?text=Shoes",prime:false,stars:4.0},
+            {id:5,title:"4K Action Camera with Waterproof Case",price:79.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Action+Cam",prime:true,stars:4.3},
+            {id:6,title:"Organic Cotton Bed Sheets - Queen",price:49.99,cat:"Home & Kitchen",img:"https://via.placeholder.com/400x300?text=Sheets",prime:false,stars:4.4},
+            {id:7,title:"Bluetooth Portable Speaker",price:39.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Speaker",prime:true,stars:4.0},
+            {id:8,title:"Professional Chef Knife 8-inch",price:25.00,cat:"Home & Kitchen",img:"https://via.placeholder.com/400x300?text=Chef+Knife",prime:false,stars:4.7},
+            {id:9,title:"Kids Educational Tablet",price:99.00,cat:"Toys & Games",img:"https://via.placeholder.com/400x300?text=Kids+Tablet",prime:true,stars:4.2},
+            {id:10,title:"Ergonomic Office Chair",price:159.99,cat:"Furniture",img:"https://via.placeholder.com/400x300?text=Office+Chair",prime:false,stars:4.1},
+            {id:11,title:"Microsoft Surface Laptop 7 - 64 GB RAM and 1 TB SSD.",price:1000.00,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Water+Bottle",prime:true,stars:4.6},
+            {id:12,title:"Eco-Friendly Reusable Water Bottle - 32 oz",price:15.99,cat:"Outdoors",img:"https://via.placeholder.com/400x300?text=Water+Bottle",prime:true,stars:4.8},
+            {id:13,title:"Portable Camping Hammock with Mosquito Net",price:34.99,cat:"Outdoors",img:"https://via.placeholder.com/400x300?text=Hammock",prime:false,stars:4.3},
+            {id:14,title:"Solar-Powered LED Camping Lantern",price:22.50,cat:"Outdoors",img:"https://via.placeholder.com/400x300?text=Lantern",prime:true,stars:4.6},
+            {id:15,title:"iPhone 17 Pro Max",price:1189.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Tent",prime:false,stars:4.1},
+            {id:16,title:"Samsung Galaxy Tab S8",price:129.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Tablet",prime:true,stars:4.4},
+            {id:17,title:"Samsung 75-inch QLED Smart TV",price:1499.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=TV",prime:true,stars:4.5},
+            {id:18,title:"Instant Pot Duo 7-in-1 Electric Pressure Cooker",price:89.99,cat:"Home & Kitchen",img:"https://via.placeholder.com/400x300?text=Instant+Pot",prime:true,stars:4.7},
+            {id:19,title:"Dyson V11 Torque Drive Cordless Vacuum Cleaner",price:10000.00,cat:"Home Appliances",img:"https://via.placeholder.com/400x300?text=Vacuum+Cleaner",prime:false,stars:4.6},    /* completed - keep 'false' intact; additional products are generated later */
+            {id:20,title:"Fitbit Charge 5 Advanced Fitness Tracker",price:149.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Fitness+Tracker",prime:true,stars:4.5},
+            {id:21,title:"Sony WH-1000XM4 Wireless Noise-Cancelling Headphones",price:348.00,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Sony+Headphones",prime:true,stars:4.7},
+            {id:22,title:"Apple MacBook Pro 16-inch with M1 Max Chip",price:500.00,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=MacBook+Pro",prime:true,stars:4.8},
+            {id:23,title:"Samsung Galaxy  Ultra Smartphone",price:1199.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Galaxy+S22",prime:true,stars:4.4},
+            {id:24,title:"Google Pixel 6 Pro Smartphone",price:899.00,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Pixel+6",prime:true,stars:4.3},
+            {id:25,title:"Amazon Echo Dot (4th Gen) Smart Speaker",price:49.99,cat:"Smart Home",img:"https://via.placeholder.com/400x300?text=Echo+Dot",prime:true,stars:4.6},
+            {id:25,title:"Google Home Mini Smart Speaker",price:39.99,cat:"Smart Home",img:"https://via.placeholder.com/400x300?text=Home+Mini",prime:true,stars:4.5},
+                        {id:26,title:"TP-Link Smart Light Bulb (4-Pack)",price:29.99,cat:"Smart Home",img:"https://via.placeholder.com/400x300?text=Smart+Bulb",prime:true,stars:4.2},
+            {id:24,title:"OnePlus 11 Pro Smartphone",price:799.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=OnePlus+11",prime:true,stars:4.5},
+            {id:26,title:"Ninja Foodi 9-in-1 Pressure Cooker and Air Fryer",price:199.99,cat:"Home & Kitchen",img:"https://via.placeholder.com/400x300?text=Ninja+Foodi",prime:true,stars:4.7},
+            {id:27,title:"GoPro HERO10 Black Action Camera",price:399.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=GoPro+HERO10",prime:true,stars:4.5},
+            {id:28,title:"Anker PowerCore 10000 Portable Charger",price:25.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Anker+Charger",prime:true,stars:4.4},
+            {id:29,title:"Roku Streaming Stick+ 4K HDR",price:49.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Roku+Stick",prime:true,stars:4.5},
+            {id:30,title:"JBL Flip 5 Waterproof Portable Bluetooth Speaker",price:119.95,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=JBL+Flip+5",prime:true,stars:4.6},
+            {id:31,title:"Kindle Paperwhite E-reader",price:129.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Kindle+Paperwhite",prime:true,stars:4.7},
+            {id:32,title:"Apple AirPods Pro Wireless Earbuds",price:249.00,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=AirPods+Pro",prime:true,stars:4.8},
+            {id:33,title:"Samsung Galaxy Watch 4 Smartwatch",price:249.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Galaxy+Watch+4",prime:true,stars:4.5},
+            {id:34,title:"Sony PlayStation 5 Console",price:499.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=PS5+Console",prime:true,stars:4.9},
+            {id:35,title:"Microsoft Xbox Series X Console",price:499.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Xbox+Series+X",prime:true,stars:4.8},
+            {id:36,title:"Nintendo Switch OLED Model",price:349.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Switch+OLED",prime:true,stars:4.7},
+            {id:37,title:"Apple iPad Pro 12.9-inch with M1 Chip",price:1099.00,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=iPad+Pro",prime:true,stars:4.8},
+            {id:38,title:"Samsung Galaxy Tab S7 FE",price:649.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Galaxy+Tab+S7",prime:true,stars:4.6},
+            {id:39,title:"Lenovo IdeaPad 3 Laptop",price:549.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Lenovo+IdeaPad",prime:true,stars:4.4},
+            {id:40,title:"HP Envy 13 Laptop",price:899.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=HP+Envy+13",prime:true,stars:4.5},
+            {id:41,title:"Dell XPS 13 Laptop",price:999.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Dell+XPS+13",prime:true,stars:4.6},
+            {id:42,title:"Asus ROG Zephyrus G14 Gaming Laptop",price:1449.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Asus+ROG+Zephyrus+G14",prime:true,stars:4.7},
+            {id:43,title:"Acer Predator Helios 300 Gaming Laptop",price:1199.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Acer+Predator+Helios+300",prime:true,stars:4.5},
+            {id:44,title:"Razer Blade 15 Gaming Laptop",price:1599.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Razer+Blade+15",prime:true,stars:4.6},
+            {id:45,title:"Alienware m15 R6 Gaming Laptop",price:1799.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Alienware+m15+R6",prime:true,stars:4.7},
+            {id:46,title:"MSI GS66 Stealth Gaming Laptop",price:1499.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=MSI+GS66+Stealth",prime:true,stars:4.5},
+            {id:47,title:"Lenovo Legion 5 Pro Gaming Laptop",price:1299.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Lenovo+Legion+5+Pro",prime:true,stars:4.6},
+            {id:48,title:"HP Omen 15 Gaming Laptop",price:1099.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=HP+Omen+15",prime:true,stars:4.4},
+            {id:49,title:"Gigabyte Aorus 15G Gaming Laptop",price:1399.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Gigabyte+Aorus+15G",prime:true,stars:4.5},
+            {id:50,title:"ASUS TUF Gaming F15 Laptop",price:899.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=ASUS+TUF+Gaming+F15",prime:true,stars:4.3},
+            {id:51,title:"Lenovo ThinkPad X1 Carbon Gen 9 Laptop",price:1299.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=ThinkPad+X1+Carbon+Gen+9",prime:true,stars:4.7},
+            {id:52,title:"Dell Latitude 7420 Business Laptop",price:1099.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Dell+Latitude+7420",prime:true,stars:4.5},
+            {id:53,title:"HP Elite Dragonfly G2 Business Laptop",price:1499.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=HP+Elite+Dragonfly+G2",prime:true,stars:4.6},
+            {id:54,title:"Microsoft Surface Laptop Go",price:549.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Surface+Laptop+Go",prime:true,stars:4.4},
+            {id:55,title:"Apple MacBook Air with M1 Chip",price:999.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=MacBook+Air+M1",prime:true,stars:4.8},
+            {id:56,title:"Samsung Galaxy Book Pro 360",price:1199.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Galaxy+Book+Pro+360",prime:true,stars:4.5},
+            {id:57,title:"ASUS ZenBook Flip 13 OLED Laptop",price:1099.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=ZenBook+Flip+13+OLED",prime:true,stars:4.6},
+            {id:58,title:"Lenovo Yoga 9i 2-in-1 Laptop",price:1299.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Yoga+9i+2-in-1",prime:true,stars:4.7},
+            {id:59,title:"HP Spectre x360 14 Convertible Laptop",price:1399.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Spectre+x360+14",prime:true,stars:4.6},
+            {id:60,title:"Dell XPS 15 Laptop",price:1499.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Dell+XPS+15",prime:true,stars:4.7},
+            {id:61,title:"Razer Blade Stealth 13 Ultrabook",price:1799.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Razer+Blade+Stealth+13",prime:true,stars:4.5},
+            {id:62,title:"Alienware x17 R2 Gaming Laptop",price:2499.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Alienware+x17+R2",prime:true,stars:4.8},
+            {id:63,title:"MSI GE76 Raider Gaming Laptop",price:2199.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=MSI+GE76+Raider",prime:true,stars:4.6},
+            {id:64,title:"Gigabyte Aero 15 OLED Gaming Laptop",price:1999.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Gigabyte+Aero+15+OLED",prime:true,stars:4.7},
+            {id:65,title:"ASUS ROG Strix Scar 15 Gaming Laptop",price:1799.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=ROG+Strix+Scar+15",prime:true,stars:4.5},
+            {id:66,title:"Lenovo Legion 7i Gaming Laptop",price:1599.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Lenovo+Legion+7i",prime:true,stars:4.6},
+            {id:67,title:"HP Omen 17 Gaming Laptop",price:1499.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=HP+Omen+17",prime:true,stars:4.4},
+            {id:68,title:"Gigabyte Aorus 17G Gaming Laptop",price:1899.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Aorus+17G",prime:true,stars:4.5},
+            {id:69,title:"ASUS TUF Gaming F17 Laptop",price:999.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=TUF+Gaming+F17",prime:true,stars:4.3},
+            {id:70,title:"Lenovo ThinkPad P15 Mobile Workstation Laptop",price:1999.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=ThinkPad+P15",prime:true,stars:4.7},
+            {id:71,title:"ASUS ROG Phone 10 Pro Ultram Smartphone",price:999.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=ROG+Phone+10+Pro",prime:true,stars:4.5},
+            {id:72,title:"Samsung Galaxy Z Fold 3 5G Smartphone",price:1799.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Galaxy+Z+Fold+3",prime:true,stars:4.4},
+            {id:73,title:"Apple iPhone SE (2022) Smartphone",price:429.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=iPhone+SE+2022",prime:true,stars:4.6},
+            {id:74,title:"Google Pixel 5a 5G Smartphone",price:449.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Pixel+5a",prime:true,stars:4.5},
+            {id:75,title:"OnePlus Nord 2 5G Smartphone",price:399.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=OnePlus+Nord+2",prime:true,stars:4.4},
+            {id:76,title:"Sony Xperia 1 III Smartphone",price:1299.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Xperia+1+III",prime:true,stars:4.3},
+            {id:77,title:"Motorola Edge 20 Pro Smartphone",price:699.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Motorola+Edge+20+Pro",prime:true,stars:4.2},
+            {id:78,title:"Xiaomi Mi 11 Ultra Smartphone",price:1199.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Mi+11+Ultra",prime:true,stars:4.4},
+            {id:79,title:"Oculus Quest 2 All-in-One VR Gaming Headset",price:299.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Oculus+Quest+2",prime:true,stars:4.7},
+            {id:80,title:"DJI Air 2S Drone with 1-inch Sensor",price:999.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=DJI+Air+2S",prime:true,stars:4.6},
+            {id:81,title:"Apple Watch Series 7 Smartwatch",price:399.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Apple+Watch+Series+7",prime:true,stars:4.8},
+            {id:82,title:"Samsung Galaxy Watch 4 Classic Smartwatch",price:349.99,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Galaxy+Watch+4+Classic",prime:true,stars:4.5},
+            {id:83,title:"Fitbit Versa 3 Health & Fitness Smartwatch",price:229.95,cat:"Electronics",img:"https://via.placeholder.com/400x300?text=Fitbit+Versa+3",prime:true,stars:4.4}
+        ];
+        // application state
+        let state = {
+            query: '',
+            category: null,
+            primeOnly: false,
+            maxPrice: 1000,
+            sort: 'relevance',
+            cart: JSON.parse(localStorage.getItem('shoply_cart')||'[]')
+        };
+
+        const els = {
+            productGrid: document.getElementById('productGrid'),
+            resultCount: document.getElementById('resultCount'),
+            cartCount: document.getElementById('cartCount'),
+            cartDrawer: document.getElementById('cartDrawer'),
+            cartItems: document.getElementById('cartItems'),
+            cartTotal: document.getElementById('cartTotal'),
+            modal: document.getElementById('modal'),
+            modalSheet: document.getElementById('modalSheet'),
+            q: document.getElementById('q'),
+            priceVal: document.getElementById('priceVal'),
+            priceRange: document.getElementById('priceRange'),
+            categoryList: document.getElementById('categoryList'),
+            sortSelect: document.getElementById('sort')
+        };
+
+        // populate categories
+        const categories = Array.from(new Set(products.map(p=>p.cat)));
+        categories.unshift('All');
+        categories.forEach(cat=>{
+            const el = document.createElement('div');
+            el.className='cat';
+            el.textContent=cat;
+            el.dataset.cat = cat;
+            el.addEventListener('click', ()=>{ state.category = cat==='All'?null:cat; render(); });
+            els.categoryList.appendChild(el);
+        });
+
+        // render products
+        function render(){
+            // filters
+            let list = products.filter(p=>{
+                if(state.category && p.cat !== state.category) return false;
+                if(state.primeOnly && !p.prime) return false;
+                if(p.price>state.maxPrice) return false;
+                if(state.query){
+                    const q = state.query.toLowerCase();
+                    if(!(p.title.toLowerCase().includes(q) || p.cat.toLowerCase().includes(q))) return false;
+                }
+                return true;
+            });
+            // sort
+            if(state.sort==='price-asc') list.sort((a,b)=>a.price-b.price);
+            if(state.sort==='price-desc') list.sort((a,b)=>b.price-a.price);
+
+            els.productGrid.innerHTML='';
+            list.forEach(p=>{
+                const card = document.createElement('div'); card.className='card';
+                card.innerHTML = `
+                    <img src="${p.img}" alt="${p.title}">
+                    <div class="meta">${p.cat} • ${p.stars}★</div>
+                    <div class="title">${p.title}</div>
+                    <div class="price">$${p.price.toFixed(2)}</div>
+                    <div class="actions">
+                        <button class="add" data-id="${p.id}">Add to Cart</button>
+                        <button class="buy" data-id="${p.id}">Quick View</button>
+                    </div>
+                `;
+                els.productGrid.appendChild(card);
+            });
+            els.resultCount.textContent = list.length;
+            updateCartUI();
+        }
+
+        // cart functions
+        function saveCart(){ localStorage.setItem('shoply_cart', JSON.stringify(state.cart)); updateCartUI(); }
+        function addToCart(id, qty=1){
+            const prod = products.find(p=>p.id==id);
+            if(!prod) return;
+            const existing = state.cart.find(i=>i.id==id);
+            if(existing) existing.qty += qty; else state.cart.push({id:prod.id,qty});
+            saveCart();
+        }
+        function updateCartUI(){
+            const count = state.cart.reduce((s,i)=>s+i.qty,0);
+            els.cartCount.textContent = count;
+            els.cartItems.innerHTML = '';
+            let total = 0;
+            state.cart.forEach(item=>{
+                const p = products.find(x=>x.id==item.id);
+                total += p.price * item.qty;
+                const div = document.createElement('div'); div.className='cart-item';
+                div.innerHTML = `
+                    <img src="${p.img}" alt="${p.title}">
+                    <div style="flex:1">
+                        <div style="font-weight:600">${p.title}</div>
+                        <div style="font-size:13px;color:#666">$${p.price.toFixed(2)} x ${item.qty}</div>
+                    </div>
+                    <div class="cart-actions">
+                        <button class="btn dec" data-id="${p.id}">-</button>
+                        <div class="qty">${item.qty}</div>
+                        <button class="btn inc" data-id="${p.id}">+</button>
+                        <button class="btn rem" data-id="${p.id}">✕</button>
+                    </div>
+                `;
+                els.cartItems.appendChild(div);
+            });
+            els.cartTotal.textContent = total.toFixed(2);
+            // attach handlers
+            els.cartItems.querySelectorAll('.dec').forEach(b=>{
+                b.onclick = ()=>{ changeQty(+b.dataset.id,-1) };
+            });
+            els.cartItems.querySelectorAll('.inc').forEach(b=>{
+                b.onclick = ()=>{ changeQty(+b.dataset.id,1) };
+            });
+            els.cartItems.querySelectorAll('.rem').forEach(b=>{
+                b.onclick = ()=>{ removeFromCart(+b.dataset.id) };
+            });
+        }
+        function changeQty(id, delta){
+            const it = state.cart.find(i=>i.id==id);
+            if(!it) return;
+            it.qty += delta;
+            if(it.qty <= 0) state.cart = state.cart.filter(i=>i.id!=id);
+            saveCart();
+        }
+        function removeFromCart(id){ state.cart = state.cart.filter(i=>i.id!=id); saveCart(); }
+
+        // event delegation for product grid
+        els.productGrid.addEventListener('click', e=>{
+            const t = e.target;
+            if(t.matches('button.add')){ addToCart(+t.dataset.id); flashAdded(t); }
+            if(t.matches('button.buy')) openProductModal(+t.dataset.id);
+        });
+
+        function flashAdded(btn){
+            btn.textContent='Added';
+            setTimeout(()=>btn.textContent='Add to Cart',800);
+        }
+
+        // modal product detail
+        function openProductModal(id){
+            const p = products.find(x=>x.id==id);
+            if(!p) return;
+            els.modalSheet.innerHTML = `
+                <div style="display:flex;gap:18px;flex-wrap:wrap">
+                    <div style="flex:1;min-width:240px"><img src="${p.img}" alt="${p.title}" style="width:100%;height:320px;object-fit:cover;border-radius:8px"></div>
+                    <div style="flex:1.2;min-width:240px">
+                        <h2 style="margin:0 0 6px">${p.title}</h2>
+                        <div style="color:#666;margin-bottom:8px">${p.cat} • ${p.stars}★</div>
+                        <div style="font-size:20px;color:var(--accent);font-weight:800;margin-bottom:8px">$${p.price.toFixed(2)}</div>
+                        <p style="color:#444">This is a demo product description. In a real store, you'd see details, specifications, reviews, and shipping info here.</p>
+                        <div style="display:flex;gap:8px;margin-top:12px">
+                            <button class="buy" id="modalAdd">Add to Cart</button>
+                            <button class="btn" id="modalClose">Close</button>
+                        </div>
+                    </div>
+                </div>
+            `;
+            els.modal.style.display='flex'; els.modal.setAttribute('aria-hidden','false');
+            document.getElementById('modalAdd').onclick = ()=>{ addToCart(p.id); els.modal.style.display='none'; els.modal.setAttribute('aria-hidden','true'); };
+            document.getElementById('modalClose').onclick = ()=>{ els.modal.style.display='none'; els.modal.setAttribute('aria-hidden','true'); };
+        }
+
+        // header buttons
+        document.getElementById('cartBtn').onclick = ()=>{ els.cartDrawer.style.display = els.cartDrawer.style.display==='block' ? 'none' : 'block'; };
+        document.getElementById('closeCart').onclick = ()=>{ els.cartDrawer.style.display='none'; };
+        document.getElementById('checkoutBtn').onclick = ()=>{ 
+            if (window.state.cart.length === 0) {
+                alert('Your cart is empty');
+                return;
+            }
+            openPaymentPage();
+        };
+
+        // search & filters
+        document.getElementById('searchBtn').onclick = ()=>{ state.query = els.q.value.trim(); render(); };
+        els.q.addEventListener('keydown', e=>{ if(e.key==='Enter'){ state.query = els.q.value.trim(); render(); }});
+        document.getElementById('priceRange').addEventListener('input', e=>{ state.maxPrice = +e.target.value; els.priceVal.textContent = state.maxPrice; render(); });
+        document.getElementById('priceRange').value = state.maxPrice;
+        document.getElementById('priceVal').textContent = state.maxPrice;
+        document.getElementById('openDeals').onclick = ()=>{ state.query='deals'; render(); };
+        document.getElementById('openCategories').onclick = ()=>{ window.scrollTo({top:200,behavior:'smooth'}) };
+        document.getElementById('sort').addEventListener('change', e=>{ state.sort = e.target.value; render(); });
+
+        // global click to close modal/drawer
+        window.addEventListener('click', e=>{
+            if(e.target === els.modal){ els.modal.style.display='none'; els.modal.setAttribute('aria-hidden','true'); }
+        });
+
+        // initial render
+        render();
+
+        // small keyboard shortcuts for demo
+        window.addEventListener('keydown', e=>{
+            if(e.key==='c' && (e.ctrlKey||e.metaKey)) { e.preventDefault(); els.cartDrawer.style.display='block'; }
+        });
+    </script>
+</body>
+</html>
+<script>
+/* AI panel + integration with https://canta.base44.app/ */
+(function(){
+    // create AI button in header
+    const nav = document.querySelector('nav.header-actions');
+    const aiBtn = document.createElement('button');
+    aiBtn.className = 'btn';
+    aiBtn.id = 'aiBtn';
+    aiBtn.textContent = 'AI';
+    nav.appendChild(aiBtn);
+
+    // create drawer
+    const aiDrawer = document.createElement('div');
+    aiDrawer.style.cssText = 'position:fixed;right:18px;bottom:18px;width:420px;max-width:92%;background:#fff;border-radius:10px;box-shadow:0 10px 30px rgba(2,6,23,0.2);padding:12px;z-index:80;display:none;font-size:14px';
+    aiDrawer.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <strong>Shoply AI Assistant</strong>
+            <div style="display:flex;gap:6px;align-items:center">
+                <button id="aiClose" class="btn" style="background:#eee;color:#111">Close</button>
+            </div>
+        </div>
+        <div style="margin-bottom:8px;font-size:13px;color:#555">API Key (optional, stored in browser): <input id="cantaKey" placeholder="Paste API key" style="width:100%;margin-top:6px;padding:8px;border-radius:6px;border:1px solid #eee"></div>
+        <div style="display:flex;gap:6px;margin-bottom:8px">
+            <button id="aiSummarize" class="btn" style="flex:1">Summarize Product</button>
+            <button id="aiSimilar" class="btn" style="flex:1">Find Similar</button>
+        </div>
+        <textarea id="aiPrompt" placeholder="Ask the AI (e.g. Generate ad copy, spec bullets, or product ideas)" style="width:100%;height:90px;padding:8px;border-radius:6px;border:1px solid #eee;margin-bottom:8px"></textarea>
+        <div style="display:flex;gap:8px">
+            <button id="aiSend" class="buy" style="flex:1">Ask AI</button>
+            <button id="aiClear" class="btn" style="background:#eee;color:#111">Clear</button>
+        </div>
+        <div id="aiOutput" style="margin-top:10px;padding:8px;border-radius:6px;background:#f8f8f8;max-height:260px;overflow:auto"></div>
+    `;
+    document.body.appendChild(aiDrawer);
+
+    // local state
+    let lastProduct = null;
+    const keyInput = aiDrawer.querySelector('#cantaKey');
+    keyInput.value = localStorage.getItem('canta_api_key') || '';
+    keyInput.addEventListener('change', ()=> localStorage.setItem('canta_api_key', keyInput.value.trim()));
+
+    // capture last opened product (when quick view opened)
+    window.addEventListener('click', e=>{
+        const b = e.target.closest('button[data-id]');
+        if(b && b.dataset.id){
+            const id = +b.dataset.id;
+            if(Number.isFinite(id)){
+                lastProduct = (window.products||[]).find(p=>p.id===id) || null;
+            }
+        }
+    });
+
+    function showDrawer(val=true){ aiDrawer.style.display = val ? 'block' : 'none'; }
+    aiBtn.addEventListener('click', ()=>{ showDrawer(true); });
+
+    aiDrawer.querySelector('#aiClose').addEventListener('click', ()=> showDrawer(false));
+    aiDrawer.querySelector('#aiClear').addEventListener('click', ()=> { aiDrawer.querySelector('#aiPrompt').value=''; aiDrawer.querySelector('#aiOutput').innerHTML=''; });
+
+    // helper to call canta
+    async function callCanta(prompt){
+        const url = 'https://canta.base44.app/api/respond'; // best-effort endpoint; API key optional
+        const apiKey = localStorage.getItem('canta_api_key')||'';
+        const headers = {'Content-Type':'application/json'};
+        if(apiKey) headers['Authorization'] = 'Bearer '+apiKey;
+        try{
+            const r = await fetch(url, {
+                method:'POST',
+                headers,
+                body: JSON.stringify({prompt, source:'shoply_demo'})
+            });
+            const txt = await r.text();
+            if(r.ok){
+                // try parse json
+                try{ const j = JSON.parse(txt); return j.response || j.output || j.result || JSON.stringify(j); } catch(e){ return txt; }
+            } else {
+                return `Error ${r.status}: ${txt}`;
+            }
+        } catch(err){
+            return `Network error: ${err.message}`;
+        }
+    }
+
+    const out = aiDrawer.querySelector('#aiOutput');
+    const promptEl = aiDrawer.querySelector('#aiPrompt');
+
+    // quick actions
+    aiDrawer.querySelector('#aiSummarize').addEventListener('click', async ()=>{
+        if(!lastProduct) { out.textContent = 'Open a product Quick View or click a product Add/Quick View to target it.'; return; }
+        const p = lastProduct;
+        const prompt = `Summarize this product in 3 short bullet points for a listing. Title: ${p.title}. Category: ${p.cat}. Price: $${p.price}. Prime: ${p.prime}. Stars: ${p.stars}.`;
+        out.textContent = 'Thinking...';
+        const res = await callCanta(prompt);
+        out.textContent = res;
+    });
+
+    aiDrawer.querySelector('#aiSimilar').addEventListener('click', async ()=>{
+        if(!lastProduct) { out.textContent = 'Open a product Quick View or click a product to target it.'; return; }
+        const p = lastProduct;
+        const prompt = `Given this product title "${p.title}" and category "${p.cat}", suggest up to 6 keywords and short search queries a buyer might use to find similar items.`;
+        out.textContent = 'Thinking...';
+        const res = await callCanta(prompt);
+        out.textContent = res;
+    });
+
+    aiDrawer.querySelector('#aiSend').addEventListener('click', async ()=>{
+        let prompt = promptEl.value.trim();
+        if(!prompt){
+            out.textContent = 'Enter a question or command for the AI.';
+            return;
+        }
+        if(lastProduct && !prompt.includes('[PRODUCT]')){
+            // attach product context automatically
+            const p = lastProduct;
+            prompt = `Product context:\nTitle: ${p.title}\nCategory: ${p.cat}\nPrice: $${p.price}\nPrime: ${p.prime}\nStars: ${p.stars}\n\nUser request:\n${prompt}`;
+        }
+        out.textContent = 'Thinking...';
+        const res = await callCanta(prompt);
+        out.textContent = res;
+    });
+
+    // show quick status in UI (cartCount area)
+    function attachStatusBadge(){
+        const badge = document.createElement('div');
+        badge.style.cssText = 'font-size:11px;opacity:0.9;color:#fff;margin-left:8px';
+        badge.id = 'aiStatus';
+        badge.textContent = keyInput.value ? 'AI: key set' : 'AI: public';
+        nav.appendChild(badge);
+        keyInput.addEventListener('change', ()=> badge.textContent = localStorage.getItem('canta_api_key') ? 'AI: key set' : 'AI: public');
+    }
+    attachStatusBadge();
+
+    // optional: keyboard shortcut Ctrl/Cmd+/
+    window.addEventListener('keydown', e=>{
+        if((e.ctrlKey||e.metaKey) && e.key==='/'){ e.preventDefault(); showDrawer(true); promptEl.focus(); }
+    });
+
+    // minimal accessibility: focus management
+    aiDrawer.addEventListener('keydown', e=>{ if(e.key==='Escape') showDrawer(false); });
+
+})();
+</script>
+<script>
+(function(){
+    const baseCats = ["Electronics","Home & Kitchen","Smart Home","Fashion","Toys & Games","Furniture"];
+    const startId = (window.products && products.length) ? Math.max(...products.map(p=>p.id)) + 1 : 1;
+    const addCount = 10000;
+    for(let i=0;i<addCount;i++){
+        const id = startId + i;
+        const cat = baseCats[i % baseCats.length];
+        const price = +(Math.random()*10000 + 0.99).toFixed(2);
+        const prime = Math.random() < 0.35;
+        const stars = +(Math.random()*1.5 + 3.5).toFixed(1); // 3.5 - 4.9
+        const title = `${cat} Item Model ${id}`;
+        const img = `https://via.placeholder.com/400x300?text=${encodeURIComponent(cat+'+'+id)}`;
+        products.push({id, title, price, cat, img, prime, stars});
+    }
+    if(typeof render === 'function') render();
+})();
+</script>
